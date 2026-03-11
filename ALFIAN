@@ -1,0 +1,489 @@
+-- ╔══════════════════════════════════════════╗
+-- ║       KEBAL SCRIPT v3.0 FINAL            ║
+-- ║       By Alfian • Universal God Mode     ║
+-- ╚══════════════════════════════════════════╝
+
+local Players       = game:GetService("Players")
+local RunService    = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService  = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui   = LocalPlayer:WaitForChild("PlayerGui")
+
+-- ══════════════════════════════════
+--            CONFIG
+-- ══════════════════════════════════
+local Config = {
+    GodMode   = false,
+    InfJump   = false,
+    SpeedHack = false,
+    NoClip    = false,
+    FlyMode   = false,
+    AutoHeal  = false,
+    WalkSpeed = 16,
+    JumpPower = 50,
+    FlySpeed  = 60,
+}
+
+-- ══════════════════════════════════
+--  GOD MODE v3 — TRIPLE PROTECTION
+--  1. Block Dead state sepenuhnya
+--  2. HealthChanged -> restore HP
+--  3. task.spawn loop cepat backup
+-- ══════════════════════════════════
+local godConns = {}
+
+local function ApplyGodMode(char)
+    for _, c in ipairs(godConns) do pcall(function() c:Disconnect() end) end
+    godConns = {}
+
+    local hum = char:WaitForChild("Humanoid", 5)
+    if not hum then return end
+
+    -- Lapisan 1: Block state Dead
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+    end)
+
+    -- Lapisan 2: Set HP awal
+    pcall(function()
+        hum.MaxHealth = math.huge
+        hum.Health    = math.huge
+    end)
+
+    -- Lapisan 3: HealthChanged -> pulihkan seketika
+    local c1 = hum.HealthChanged:Connect(function()
+        if not Config.GodMode then return end
+        pcall(function()
+            hum.MaxHealth = math.huge
+            hum.Health    = math.huge
+        end)
+    end)
+    table.insert(godConns, c1)
+
+    -- Lapisan 4: Blokir Died
+    local c2 = hum.Died:Connect(function()
+        if not Config.GodMode then return end
+        pcall(function()
+            hum.MaxHealth = math.huge
+            hum.Health    = math.huge
+            hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+        end)
+    end)
+    table.insert(godConns, c2)
+
+    -- Lapisan 5: task.spawn loop per-frame
+    task.spawn(function()
+        while Config.GodMode and hum and hum.Parent do
+            pcall(function()
+                if hum.Health ~= math.huge then
+                    hum.MaxHealth = math.huge
+                    hum.Health    = math.huge
+                end
+            end)
+            task.wait()
+        end
+    end)
+end
+
+local function DisableGodMode()
+    Config.GodMode = false
+    for _, c in ipairs(godConns) do pcall(function() c:Disconnect() end) end
+    godConns = {}
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+        hum.MaxHealth = 100
+        hum.Health    = 100
+    end)
+end
+
+-- Re-apply setelah respawn
+LocalPlayer.CharacterAdded:Connect(function(char)
+    task.wait(0.3)
+    if Config.GodMode then ApplyGodMode(char) end
+    if Config.SpeedHack then
+        local hum = char:WaitForChild("Humanoid", 5)
+        if hum then
+            hum.WalkSpeed = Config.WalkSpeed
+            hum.JumpPower = Config.JumpPower
+        end
+    end
+end)
+
+-- ══════════════════════════════════
+--       FLY v3 — LinearVelocity
+-- ══════════════════════════════════
+local flyConn  = nil
+local flyItems = {}
+
+local function CleanFly()
+    if flyConn then pcall(function() flyConn:Disconnect() end); flyConn = nil end
+    for _, v in ipairs(flyItems) do pcall(function() v:Destroy() end) end
+    flyItems = {}
+end
+
+local function StartFly()
+    CleanFly()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+
+    hum.PlatformStand = true
+
+    local att0 = Instance.new("Attachment"); att0.Parent = hrp
+    table.insert(flyItems, att0)
+
+    local lv = Instance.new("LinearVelocity")
+    lv.Attachment0            = att0
+    lv.MaxForce               = math.huge
+    lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+    lv.VectorVelocity         = Vector3.zero
+    lv.Parent                 = hrp
+    table.insert(flyItems, lv)
+
+    local ao = Instance.new("AlignOrientation")
+    ao.Mode                  = Enum.OrientationAlignmentMode.OneAttachment
+    ao.Attachment0           = att0
+    ao.MaxTorque             = math.huge
+    ao.MaxAngularVelocity    = math.huge
+    ao.Responsiveness        = 200
+    ao.Parent                = hrp
+    table.insert(flyItems, ao)
+
+    flyConn = RunService.Heartbeat:Connect(function()
+        if not Config.FlyMode then
+            CleanFly()
+            local c2 = LocalPlayer.Character
+            if c2 then
+                local h2 = c2:FindFirstChildOfClass("Humanoid")
+                if h2 then h2.PlatformStand = false end
+            end
+            return
+        end
+        if not hrp or not hrp.Parent then CleanFly(); return end
+
+        local cam     = workspace.CurrentCamera
+        local moveDir = Vector3.zero
+
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space)      then moveDir += Vector3.new(0,1,0)  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)  then moveDir += Vector3.new(0,-1,0) end
+
+        lv.VectorVelocity = if moveDir.Magnitude > 0 then moveDir.Unit * Config.FlySpeed else Vector3.zero
+        ao.CFrame = cam.CFrame
+    end)
+end
+
+local function StopFly()
+    Config.FlyMode = false
+    CleanFly()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.PlatformStand = false end
+end
+
+-- ══════════════════════════════════
+--              GUI
+-- ══════════════════════════════════
+if PlayerGui:FindFirstChild("KebalGUI") then PlayerGui.KebalGUI:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name           = "KebalGUI"
+ScreenGui.ResetOnSpawn   = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent         = PlayerGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size             = UDim2.new(0, 280, 0, 390)
+MainFrame.Position         = UDim2.new(0, 20, 0.5, -195)
+MainFrame.BackgroundColor3 = Color3.fromRGB(13, 13, 18)
+MainFrame.BorderSizePixel  = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Parent           = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(255, 55, 95); Stroke.Thickness = 1.5; Stroke.Parent = MainFrame
+
+local GlowBar = Instance.new("Frame")
+GlowBar.Size = UDim2.new(1,0,0,2); GlowBar.BackgroundColor3 = Color3.fromRGB(255,55,95)
+GlowBar.BorderSizePixel = 0; GlowBar.Parent = MainFrame
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1,0,0,50); TitleBar.BackgroundColor3 = Color3.fromRGB(18,18,26)
+TitleBar.BorderSizePixel = 0; TitleBar.Parent = MainFrame
+
+local function MakeLbl(parent, text, size, pos, color, fontSize, font, xAlign)
+    local l = Instance.new("TextLabel")
+    l.Size = size; l.Position = pos; l.BackgroundTransparency = 1
+    l.Text = text; l.TextColor3 = color; l.TextSize = fontSize
+    l.Font = font; l.TextXAlignment = xAlign; l.Parent = parent
+    return l
+end
+
+MakeLbl(TitleBar, "⚡  KEBAL SCRIPT", UDim2.new(1,-90,1,0), UDim2.new(0,14,0,0),
+    Color3.fromRGB(255,255,255), 16, Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+MakeLbl(TitleBar, "v3.0 Final • By Alfian", UDim2.new(1,-90,0,14), UDim2.new(0,14,1,-16),
+    Color3.fromRGB(255,55,95), 10, Enum.Font.Gotham, Enum.TextXAlignment.Left)
+
+local function MakeBtn(txt, xOff, bgColor)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0,30,0,30); b.Position = UDim2.new(1,xOff,0.5,-15)
+    b.BackgroundColor3 = bgColor; b.Text = txt; b.TextColor3 = Color3.fromRGB(255,255,255)
+    b.TextSize = 14; b.Font = Enum.Font.GothamBold; b.BorderSizePixel = 0; b.Parent = TitleBar
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0,6); return b
+end
+
+local CloseBtn = MakeBtn("✕", -40, Color3.fromRGB(255,55,95))
+local MinBtn   = MakeBtn("−", -78, Color3.fromRGB(38,38,52))
+
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Size = UDim2.new(1,0,1,-55); ScrollFrame.Position = UDim2.new(0,0,0,55)
+ScrollFrame.BackgroundTransparency = 1; ScrollFrame.BorderSizePixel = 0
+ScrollFrame.ScrollBarThickness = 3; ScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(255,55,95)
+ScrollFrame.CanvasSize = UDim2.new(0,0,0,0); ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollFrame.Parent = MainFrame
+
+local ULL = Instance.new("UIListLayout")
+ULL.Padding = UDim.new(0,6); ULL.HorizontalAlignment = Enum.HorizontalAlignment.Center
+ULL.Parent = ScrollFrame
+
+local UPad = Instance.new("UIPadding")
+UPad.PaddingTop = UDim.new(0,10); UPad.PaddingBottom = UDim.new(0,10); UPad.Parent = ScrollFrame
+
+local ACCENT = Color3.fromRGB(255, 55, 95)
+local OFF_BG = Color3.fromRGB(38, 38, 52)
+
+local function Header(txt)
+    local f = Instance.new("TextLabel")
+    f.Size = UDim2.new(0,255,0,20); f.BackgroundTransparency = 1
+    f.Text = "  "..txt; f.TextColor3 = ACCENT; f.TextSize = 11
+    f.Font = Enum.Font.GothamBold; f.TextXAlignment = Enum.TextXAlignment.Left
+    f.Parent = ScrollFrame
+end
+
+local function Toggle(label, cb)
+    local isOn = false
+    local F = Instance.new("Frame")
+    F.Size = UDim2.new(0,255,0,44); F.BackgroundColor3 = Color3.fromRGB(22,22,32)
+    F.BorderSizePixel = 0; F.Parent = ScrollFrame
+    Instance.new("UICorner", F).CornerRadius = UDim.new(0,8)
+
+    local Lbl = Instance.new("TextLabel")
+    Lbl.Size = UDim2.new(1,-65,1,0); Lbl.Position = UDim2.new(0,14,0,0)
+    Lbl.BackgroundTransparency = 1; Lbl.Text = label
+    Lbl.TextColor3 = Color3.fromRGB(215,215,225); Lbl.TextSize = 13
+    Lbl.Font = Enum.Font.Gotham; Lbl.TextXAlignment = Enum.TextXAlignment.Left; Lbl.Parent = F
+
+    local Bg = Instance.new("Frame")
+    Bg.Size = UDim2.new(0,44,0,24); Bg.Position = UDim2.new(1,-56,0.5,-12)
+    Bg.BackgroundColor3 = OFF_BG; Bg.BorderSizePixel = 0; Bg.Parent = F
+    Instance.new("UICorner", Bg).CornerRadius = UDim.new(1,0)
+
+    local Knob = Instance.new("Frame")
+    Knob.Size = UDim2.new(0,18,0,18); Knob.Position = UDim2.new(0,3,0.5,-9)
+    Knob.BackgroundColor3 = Color3.fromRGB(140,140,155); Knob.BorderSizePixel = 0; Knob.Parent = Bg
+    Instance.new("UICorner", Knob).CornerRadius = UDim.new(1,0)
+
+    local Hit = Instance.new("TextButton")
+    Hit.Size = UDim2.new(1,0,1,0); Hit.BackgroundTransparency = 1; Hit.Text = ""; Hit.Parent = F
+
+    Hit.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+        if isOn then
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = ACCENT}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,23,0.5,-9), BackgroundColor3 = Color3.fromRGB(255,255,255)}):Play()
+        else
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = OFF_BG}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,3,0.5,-9),  BackgroundColor3 = Color3.fromRGB(140,140,155)}):Play()
+        end
+        cb(isOn)
+    end)
+end
+
+local function Slider(label, mn, mx, def, cb)
+    local F = Instance.new("Frame")
+    F.Size = UDim2.new(0,255,0,55); F.BackgroundColor3 = Color3.fromRGB(22,22,32)
+    F.BorderSizePixel = 0; F.Parent = ScrollFrame
+    Instance.new("UICorner", F).CornerRadius = UDim.new(0,8)
+
+    local Lbl = Instance.new("TextLabel")
+    Lbl.Size = UDim2.new(0.65,0,0,20); Lbl.Position = UDim2.new(0,14,0,8)
+    Lbl.BackgroundTransparency = 1; Lbl.Text = label
+    Lbl.TextColor3 = Color3.fromRGB(215,215,225); Lbl.TextSize = 12
+    Lbl.Font = Enum.Font.Gotham; Lbl.TextXAlignment = Enum.TextXAlignment.Left; Lbl.Parent = F
+
+    local ValLbl = Instance.new("TextLabel")
+    ValLbl.Size = UDim2.new(0.35,-14,0,20); ValLbl.Position = UDim2.new(0.65,0,0,8)
+    ValLbl.BackgroundTransparency = 1; ValLbl.Text = tostring(def)
+    ValLbl.TextColor3 = ACCENT; ValLbl.TextSize = 12
+    ValLbl.Font = Enum.Font.GothamBold; ValLbl.TextXAlignment = Enum.TextXAlignment.Right; ValLbl.Parent = F
+
+    local Track = Instance.new("Frame")
+    Track.Size = UDim2.new(1,-28,0,5); Track.Position = UDim2.new(0,14,1,-18)
+    Track.BackgroundColor3 = OFF_BG; Track.BorderSizePixel = 0; Track.Parent = F
+    Instance.new("UICorner", Track).CornerRadius = UDim.new(1,0)
+
+    local Fill = Instance.new("Frame")
+    Fill.Size = UDim2.new((def-mn)/(mx-mn),0,1,0); Fill.BackgroundColor3 = ACCENT
+    Fill.BorderSizePixel = 0; Fill.Parent = Track
+    Instance.new("UICorner", Fill).CornerRadius = UDim.new(1,0)
+
+    local Handle = Instance.new("Frame")
+    Handle.Size = UDim2.new(0,14,0,14); Handle.Position = UDim2.new((def-mn)/(mx-mn),-7,0.5,-7)
+    Handle.BackgroundColor3 = Color3.fromRGB(255,255,255); Handle.BorderSizePixel = 0; Handle.Parent = Track
+    Instance.new("UICorner", Handle).CornerRadius = UDim.new(1,0)
+
+    local Drag = false
+    local Hit2 = Instance.new("TextButton")
+    Hit2.Size = UDim2.new(1,12,1,20); Hit2.Position = UDim2.new(0,-6,0,-10)
+    Hit2.BackgroundTransparency = 1; Hit2.Text = ""; Hit2.Parent = Track
+
+    Hit2.MouseButton1Down:Connect(function() Drag = true end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then Drag = false end
+    end)
+    RunService.RenderStepped:Connect(function()
+        if not Drag then return end
+        local pct = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+        local val = math.floor(mn + pct*(mx-mn))
+        Fill.Size = UDim2.new(pct,0,1,0); Handle.Position = UDim2.new(pct,-7,0.5,-7)
+        ValLbl.Text = tostring(val); cb(val)
+    end)
+end
+
+-- ══════════════════════════════════
+--           ITEM LIST
+-- ══════════════════════════════════
+Header("── COMBAT ──────────────────")
+Toggle("☠️  God Mode (Kebal)", function(on)
+    Config.GodMode = on
+    if on then
+        local char = LocalPlayer.Character
+        if char then ApplyGodMode(char) end
+    else
+        DisableGodMode()
+    end
+end)
+Toggle("💊  Auto Heal", function(on) Config.AutoHeal = on end)
+
+Header("── MOVEMENT ─────────────────")
+Toggle("🦅  Fly Mode",      function(on) Config.FlyMode = on; if on then StartFly() else StopFly() end end)
+Toggle("🌀  No Clip",       function(on) Config.NoClip = on end)
+Toggle("🐰  Infinite Jump", function(on) Config.InfJump = on end)
+Toggle("⚡  Speed Hack",    function(on)
+    Config.SpeedHack = on
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = on and Config.WalkSpeed or 16 end
+end)
+
+Header("── SLIDERS ──────────────────")
+Slider("🏃 WalkSpeed", 16, 250, 16, function(v)
+    Config.WalkSpeed = v
+    if Config.SpeedHack then
+        local char = LocalPlayer.Character
+        if char then local hum = char:FindFirstChildOfClass("Humanoid"); if hum then hum.WalkSpeed = v end end
+    end
+end)
+Slider("🦘 JumpPower", 50, 500, 50, function(v)
+    Config.JumpPower = v
+    local char = LocalPlayer.Character
+    if char then local hum = char:FindFirstChildOfClass("Humanoid"); if hum then hum.JumpPower = v end end
+end)
+Slider("🦅 FlySpeed", 20, 300, 60, function(v) Config.FlySpeed = v end)
+
+-- ══════════════════════════════════
+--            DRAG GUI
+-- ══════════════════════════════════
+do
+    local drag, dIn, dStart, dPos = false
+    TitleBar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then
+            drag = true; dStart = i.Position; dPos = MainFrame.Position
+            i.Changed:Connect(function()
+                if i.UserInputState == Enum.UserInputState.End then drag = false end
+            end)
+        end
+    end)
+    TitleBar.InputChanged:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseMovement then dIn = i end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if i == dIn and drag then
+            local d = i.Position - dStart
+            MainFrame.Position = UDim2.new(dPos.X.Scale, dPos.X.Offset+d.X, dPos.Y.Scale, dPos.Y.Offset+d.Y)
+        end
+    end)
+end
+
+-- ══════════════════════════════════
+--         CLOSE / MINIMIZE
+-- ══════════════════════════════════
+local minimized = false
+CloseBtn.MouseButton1Click:Connect(function() StopFly(); DisableGodMode(); ScreenGui:Destroy() end)
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    TweenService:Create(MainFrame, TweenInfo.new(0.22), {
+        Size = minimized and UDim2.new(0,280,0,50) or UDim2.new(0,280,0,390)
+    }):Play()
+    MinBtn.Text = minimized and "+" or "−"
+end)
+
+-- ══════════════════════════════════
+--         HEARTBEAT BACKUP
+-- ══════════════════════════════════
+RunService.Heartbeat:Connect(function()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
+    if Config.GodMode then
+        pcall(function()
+            if hum.Health ~= math.huge then
+                hum.MaxHealth = math.huge
+                hum.Health    = math.huge
+            end
+        end)
+    end
+
+    if Config.AutoHeal and not Config.GodMode then
+        pcall(function()
+            if hum.Health < hum.MaxHealth then
+                hum.Health = math.min(hum.Health + 2, hum.MaxHealth)
+            end
+        end)
+    end
+
+    if Config.NoClip then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+end)
+
+UserInputService.JumpRequest:Connect(function()
+    if not Config.InfJump then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+
+print("[KebalScript v3.0] Loaded! Triple God Mode Protection aktif.")
+
+
